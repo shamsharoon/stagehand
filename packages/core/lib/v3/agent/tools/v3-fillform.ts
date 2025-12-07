@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { V3 } from "../../v3";
 import type { Action } from "../../types/public/methods";
+import { StagehandInvalidArgumentError } from "../../types/public/sdkErrors";
 
 export const createFillFormTool = (v3: V3, executionModel?: string) =>
   tool({
@@ -42,9 +43,28 @@ export const createFillFormTool = (v3: V3, executionModel?: string) =>
       const observeResults = await v3.observe(instruction, observeOptions);
 
       const completed = [] as unknown[];
+      if (observeResults.length < fields.length) {
+        throw new StagehandInvalidArgumentError(
+          `fillForm: found ${observeResults.length} actions for ${fields.length} fields`,
+        );
+      }
+
+      const hydratedActions: Action[] = fields.map((field, i) => {
+        const res = observeResults[i];
+        const args = Array.isArray(res.arguments) ? [...res.arguments] : [];
+        if (field.value !== undefined) {
+          if (args.length === 0) {
+            args.push(field.value);
+          } else {
+            args[0] = field.value;
+          }
+        }
+        return { ...res, arguments: args };
+      });
+
       const replayableActions: Action[] = [];
-      for (const res of observeResults) {
-        const actResult = await v3.act(res);
+      for (const action of hydratedActions) {
+        const actResult = await v3.act(action);
         completed.push(actResult);
         if (Array.isArray(actResult.actions)) {
           replayableActions.push(...(actResult.actions as Action[]));
@@ -53,7 +73,7 @@ export const createFillFormTool = (v3: V3, executionModel?: string) =>
       v3.recordAgentReplayStep({
         type: "fillForm",
         fields,
-        observeResults,
+        observeResults: hydratedActions,
         actions: replayableActions,
       });
       return {

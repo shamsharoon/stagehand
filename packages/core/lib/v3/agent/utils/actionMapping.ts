@@ -73,6 +73,7 @@ function mapFillFormToolResult(
     ...args,
   });
 
+  // Propagate the replayable playwright arguments (with hydrated values) into act actions
   for (const observeResult of observeResults) {
     actions.push({
       type: "act",
